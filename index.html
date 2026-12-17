@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hvězdná kočička">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#13112b">
+  <title>Hvězdná kočička</title>
+  <style>
+    /* Základní reset a ochrana proti zoomování, výběru textu a gumovému posunu na iPadu */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f0c29;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #ffffff;
+      touch-action: none;
+    }
+
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #gameCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* Horní herní HUD s respektem k výřezům / safe-area na iPadu */
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    #hud.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hud-left, .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .hud-right {
+      justify-content: flex-end;
+    }
+
+    .hud-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: rgba(25, 20, 58, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .hud-left-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: flex-start;
+    }
+
+    .hearts-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .heart-icon {
+      width: 24px;
+      height: 24px;
+      transition: transform 0.28s cubic-bezier(0.2, 1.5, 0.4, 1), opacity 0.25s ease;
+      filter: drop-shadow(0 2px 6px rgba(255, 90, 150, 0.55));
+    }
+
+    .heart-icon.lost {
+      opacity: 0.24;
+      transform: scale(0.75);
+      filter: none;
+    }
+
+    .heart-icon.pop {
+      transform: scale(1.35);
+    }
+
+    .level-badge {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: #f3e8ff;
+      padding: 4px 12px;
+      background: rgba(139, 92, 246, 0.35);
+      border: 1px solid rgba(216, 180, 254, 0.35);
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .score-box {
+      font-size: clamp(26px, 4vw, 38px);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0.02em;
+      color: #fff6c2;
+      text-shadow: 0 3px 14px rgba(255, 214, 102, 0.55), 0 2px 0 rgba(70, 35, 110, 0.65);
+      transition: transform 0.16s cubic-bezier(0.2, 1.6, 0.4, 1);
+    }
+
+    .score-box.bump {
+      transform: scale(1.18);
+    }
+
+    .status-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 24px;
+    }
+
+    .combo-badge {
+      font-size: 13px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f472b6, #fbbf24);
+      color: #2c103b;
+      box-shadow: 0 4px 12px rgba(244, 114, 182, 0.45);
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.2, 1.6, 0.4, 1);
+    }
+
+    .combo-badge.active {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .magnet-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.24);
+      border: 1px solid rgba(103, 232, 249, 0.7);
+      color: #cffafe;
+      box-shadow: 0 4px 14px rgba(34, 211, 238, 0.35);
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .magnet-badge.active {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .magnet-bar {
+      width: 44px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      overflow: hidden;
+    }
+
+    .magnet-bar-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff79c6, #ffe066, #67e8f9);
+      transform-origin: left center;
+    }
+
+    /* Kulatá HUD tlačítka (min. 48x48px pro snadné ťukání na iPadu) */
+    .icon-btn {
+      pointer-events: auto;
+      width: 50px;
+      height: 50px;
+      min-width: 48px;
+      min-height: 48px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      background: rgba(30, 24, 68, 0.58);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+      transition: transform 0.14s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+      background: rgba(88, 70, 170, 0.72);
+    }
+
+    .icon-btn svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    /* Samostatné tlačítko zvuku na úvodní obrazovce */
+    #topSoundFloat {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: max(16px, env(safe-area-inset-right));
+      z-index: 30;
+    }
+
+    /* Překryvné karty (Úvod, Pauza, Konec hry) */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .overlay.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .overlay.dimmed {
+      background: rgba(14, 10, 36, 0.48);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .card {
+      width: 100%;
+      max-width: 470px;
+      padding: 28px 24px 26px;
+      border-radius: 30px;
+      background: linear-gradient(165deg, rgba(42, 32, 88, 0.86), rgba(22, 18, 52, 0.92));
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 24px 60px rgba(8, 4, 24, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      text-align: center;
+      transform: scale(0.94) translateY(12px);
+      transition: transform 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
+    }
+
+    .overlay.visible .card {
+      transform: scale(1) translateY(0);
+    }
+
+    /* Na úvodní obrazovce posuneme kartu mírně výš, aby byla dole hezky vidět houpající se kočička */
+    #startOverlay {
+      align-items: flex-start;
+      padding-top: max(36px, calc(env(safe-area-inset-top) + 24px));
+    }
+
+    @media (min-height: 760px) {
+      #startOverlay {
+        padding-top: max(58px, calc(env(safe-area-inset-top) + 42px));
+      }
+    }
+
+    .game-title {
+      font-size: clamp(32px, 6.4vw, 44px);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.01em;
+      background: linear-gradient(135deg, #fff6b8 0%, #ffd6f6 52%, #a5f3fc 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 4px 18px rgba(255, 210, 255, 0.32));
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      line-height: 1.45;
+      color: rgba(242, 236, 255, 0.9);
+      margin-bottom: 18px;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      text-align: left;
+    }
+
+    .legend-item svg {
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+    }
+
+    .legend-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.15;
+    }
+
+    .legend-desc {
+      font-size: 11.5px;
+      color: rgba(230, 222, 255, 0.8);
+      line-height: 1.25;
+      margin-top: 2px;
+    }
+
+    .best-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 16px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffe88f;
+      background: rgba(255, 214, 102, 0.15);
+      border: 1px solid rgba(255, 214, 102, 0.4);
+    }
+
+    .best-chip.hidden {
+      display: none;
+    }
+
+    /* Hlavní herní tlačítka (velká, oblá, hravá) */
+    .btn-primary {
+      width: 100%;
+      min-height: 58px;
+      padding: 14px 28px;
+      border: none;
+      border-radius: 999px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      color: #2e1240;
+      background: linear-gradient(135deg, #ffe78a 0%, #ff99d6 55%, #b8e8ff 100%);
+      box-shadow: 0 10px 28px rgba(255, 153, 214, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.75);
+      cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.05);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.96) translateY(2px);
+      box-shadow: 0 5px 16px rgba(255, 153, 214, 0.35);
+    }
+
+    .btn-secondary {
+      width: 100%;
+      min-height: 52px;
+      padding: 12px 24px;
+      border-radius: 999px;
+      font-size: 17px;
+      font-weight: 800;
+      color: #f3e8ff;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.2s ease;
+    }
+
+    .btn-secondary:active {
+      transform: scale(0.96);
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 18px 0 20px;
+    }
+
+    .stat-card {
+      padding: 12px 8px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: 900;
+      color: #fff3b0;
+      line-height: 1.1;
+    }
+
+    .stat-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: rgba(230, 222, 255, 0.8);
+      margin-top: 4px;
+    }
+
+    .record-ribbon {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #361547;
+      background: linear-gradient(135deg, #fde047, #f9a8d4);
+      box-shadow: 0 6px 20px rgba(253, 224, 71, 0.45);
+      animation: pulseRibbon 1.2s ease-in-out infinite alternate;
+    }
+
+    .record-ribbon.hidden {
+      display: none;
+    }
+
+    @keyframes pulseRibbon {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+
+    /* Jemná dotyková nápověda na začátku hry */
+    #dragHint {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 12;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      background: rgba(28, 22, 64, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #f8f0ff;
+      font-size: 14px;
+      font-weight: 700;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #dragHint.visible {
+      opacity: 1;
+      animation: nudgeHint 1.8s ease-in-out infinite;
+    }
+
+    @keyframes nudgeHint {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-4px); }
+    }
+
+    /* Úpravy pro nižší displeje (např. iPad na šířku) */
+    @media (max-height: 620px) {
+      .card {
+        padding: 20px 20px 18px;
+        max-width: 490px;
+      }
+      .subtitle {
+        margin-bottom: 12px;
+        font-size: 14px;
+      }
+      .legend-grid {
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .legend-item {
+        padding: 7px 10px;
+      }
+      .btn-primary {
+        min-height: 50px;
+        font-size: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Herní plátno přes celou obrazovku -->
+  <canvas id="gameCanvas" aria-label="Hvězdná kočička"></canvas>
+
+  <!-- Samostatné tlačítko zvuku na úvodní obrazovce -->
+  <button id="topSoundFloat" class="icon-btn" type="button" aria-label="Přepnout zvuk" title="Zvuk">
+    <svg id="floatSoundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>
+  </button>
+
+  <!-- Herní HUD -->
+  <div id="hud">
+    <div class="hud-left">
+      <div class="hud-left-stack">
+        <div class="hud-pill">
+          <div class="hearts-row" id="heartsRow"></div>
+        </div>
+        <div class="level-badge" id="levelBadge">Úroveň 1</div>
+      </div>
+    </div>
+
+    <div class="hud-center">
+      <div class="score-box" id="scoreDisplay">0</div>
+      <div class="status-badges">
+        <div class="combo-badge" id="comboBadge">Kombo x2</div>
+        <div class="magnet-badge" id="magnetBadge">
+          <span>Magnet</span>
+          <div class="magnet-bar"><div class="magnet-bar-fill" id="magnetBarFill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="soundBtn" class="icon-btn" type="button" aria-label="Přepnout zvuk" title="Zvuk">
+        <svg id="hudSoundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>
+      </button>
+      <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pauza" title="Pauza">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <rect x="6" y="5" width="4.5" height="14" rx="2"></rect>
+          <rect x="13.5" y="5" width="4.5" height="14" rx="2"></rect>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Jemná dotyková nápověda -->
+  <div id="dragHint">
+    <span>←</span>
+    <span>Táhni prstem do stran</span>
+    <span>→</span>
+  </div>
+
+  <!-- Úvodní obrazovka -->
+  <div id="startOverlay" class="overlay visible">
+    <div class="card">
+      <h1 class="game-title">Hvězdná kočička</h1>
+      <p class="subtitle">Pomoz kočičce na měsíční lodičce chytat padající hvězdy a vyhni se bouřkovým mráčkům!</p>
+
+      <div class="legend-grid">
+        <div class="legend-item">
+          <svg viewBox="0 0 36 36">
+            <path d="M18 3l4.2 8.7 9.6 1.3-7 6.7 1.7 9.5L18 24.6 9.5 29.2l1.7-9.5-7-6.7 9.6-1.3z" fill="#ffe066" stroke="#fff7c2" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          <div>
+            <div class="legend-name">Hvězdička</div>
+            <div class="legend-desc">+10 bodů</div>
+          </div>
+        </div>
+
+        <div class="legend-item">
+          <svg viewBox="0 0 36 36">
+            <polygon points="18,3 30,14 24,33 12,33 6,14" fill="#ff79c6" stroke="#ffd8f0" stroke-width="1.6" stroke-linejoin="round"/>
+            <polygon points="18,3 23,14 18,31 13,14" fill="rgba(255,255,255,0.4)"/>
+          </svg>
+          <div>
+            <div class="legend-name">Krystal</div>
+            <div class="legend-desc">+25 bodů</div>
+          </div>
+        </div>
+
+        <div class="legend-item">
+          <svg viewBox="0 0 36 36">
+            <defs>
+              <linearGradient id="cometLeg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#67e8f9"/>
+                <stop offset="50%" stop-color="#fde047"/>
+                <stop offset="100%" stop-color="#f472b6"/>
+              </linearGradient>
+            </defs>
+            <path d="M6 27c4-8 10-13 20-16l-6 12c-4 3-9 5-14 4z" fill="url(#cometLeg)" opacity="0.8"/>
+            <circle cx="25" cy="11" r="6.5" fill="#fff6c2" stroke="#67e8f9" stroke-width="2"/>
+          </svg>
+          <div>
+            <div class="legend-name">Duhová kometa</div>
+            <div class="legend-desc">Magnet na 5 s</div>
+          </div>
+        </div>
+
+        <div class="legend-item">
+          <svg viewBox="0 0 36 36">
+            <path d="M9 24a6 6 0 0 1-.4-12 7.5 7.5 0 0 1 14.3-1.4A6.2 6.2 0 0 1 28 24H9z" fill="#524d7a" stroke="#9aa0d6" stroke-width="1.5"/>
+            <path d="M19 20l-4 7h4l-2 6 6-8h-4l2-5z" fill="#ffe066"/>
+          </svg>
+          <div>
+            <div class="legend-name">Mráček</div>
+            <div class="legend-desc">Ubírá 1 srdíčko</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="startBestChip" class="best-chip hidden">
+        <span>Nejlepší skóre:</span>
+        <span id="startBestVal">0</span>
+      </div>
+
+      <button id="playBtn" class="btn-primary" type="button">Hrát</button>
+    </div>
+  </div>
+
+  <!-- Obrazovka pauzy -->
+  <div id="pauseOverlay" class="overlay dimmed">
+    <div class="card">
+      <h2 class="game-title" style="font-size: 36px;">Pauza</h2>
+      <p class="subtitle">Kočička si na chvilku odpočívá na mráčku.</p>
+      <div class="btn-stack">
+        <button id="resumeBtn" class="btn-primary" type="button">Pokračovat</button>
+        <button id="restartFromPauseBtn" class="btn-secondary" type="button">Restartovat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Obrazovka konce hry -->
+  <div id="gameOverOverlay" class="overlay dimmed">
+    <div class="card">
+      <div id="recordRibbon" class="record-ribbon hidden">Nový rekord!</div>
+      <h2 id="gameOverTitle" class="game-title" style="font-size: 38px;">Krásný let!</h2>
+      <p class="subtitle">Kočička posbírala spoustu hvězdného prachu.</p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="finalScore">0</div>
+          <div class="stat-label">Skóre</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="finalBest">0</div>
+          <div class="stat-label">Rekord</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="finalStars">0</div>
+          <div class="stat-label">Hvězdiček</div>
+        </div>
+      </div>
+
+      <button id="playAgainBtn" class="btn-primary" type="button">Hrát znovu</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. DOM prvky a základní reference
+      // ============================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const hud = document.getElementById('hud');
+      const heartsRow = document.getElementById('heartsRow');
+      const levelBadge = document.getElementById('levelBadge');
+      const scoreDisplay = document.getElementById('scoreDisplay');
+      const comboBadge = document.getElementById('comboBadge');
+      const magnetBadge = document.getElementById('magnetBadge');
+      const magnetBarFill = document.getElementById('magnetBarFill');
+      const dragHint = document.getElementById('dragHint');
+
+      const startOverlay = document.getElementById('startOverlay');
+      const pauseOverlay = document.getElementById('pauseOverlay');
+      const gameOverOverlay = document.getElementById('gameOverOverlay');
+
+      const topSoundFloat = document.getElementById('topSoundFloat');
+      const floatSoundIcon = document.getElementById('floatSoundIcon');
+      const hudSoundIcon = document.getElementById('hudSoundIcon');
+      const soundBtn = document.getElementById('soundBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+
+      const playBtn = document.getElementById('playBtn');
+      const resumeBtn = document.getElementById('resumeBtn');
+      const restartFromPauseBtn = document.getElementById('restartFromPauseBtn');
+      const playAgainBtn = document.getElementById('playAgainBtn');
+
+      const startBestChip = document.getElementById('startBestChip');
+      const startBestVal = document.getElementById('startBestVal');
+      const recordRibbon = document.getElementById('recordRibbon');
+      const gameOverTitle = document.getElementById('gameOverTitle');
+      const finalScoreEl = document.getElementById('finalScore');
+      const finalBestEl = document.getElementById('finalBest');
+      const finalStarsEl = document.getElementById('finalStars');
+
+      // ============================================================
+      // 2. Ukládání do localStorage (bezpečné proti blokování)
+      // ============================================================
+      const STORAGE_KEY_BEST = 'hvezdna_kocicka_best_v1';
+      const STORAGE_KEY_STARS = 'hvezdna_kocicka_total_stars_v1';
+      const STORAGE_KEY_MUTED = 'hvezdna_kocicka_muted_v1';
+
+      function safeReadStorage(key, fallback) {
+        try {
+          const val = window.localStorage.getItem(key);
+          return val !== null ? val : fallback;
+        } catch (err) {
+          return fallback;
+        }
+      }
+
+      function safeWriteStorage(key, value) {
+        try {
+          window.localStorage.setItem(key, String(value));
+        } catch (err) {
+          // Ignorovat v anonymním režimu bez přístupu k úložišti
+        }
+      }
+
+      let bestScore = parseInt(safeReadStorage(STORAGE_KEY_BEST, '0'), 10) || 0;
+      let totalStarsCaughtEver = parseInt(safeReadStorage(STORAGE_KEY_STARS, '0'), 10) || 0;
+      let isMuted = safeReadStorage(STORAGE_KEY_MUTED, '0') === '1';
+
+      // ============================================================
+      // 3. Web Audio API – syntetizované pohádkové zvuky (bez MP3)
+      // ============================================================
+      let audioCtx = null;
+
+      // Pentatonická stupnice (C5, D5, E5, G5, A5, C6, D6, E6)
+      const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+
+      function initAudio() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+        } catch (err) {
+          // Audio není podporováno
+        }
+      }
+
+      function playTone(freq, duration, type = 'sine', volume = 0.14, delay = 0, slideTo = null) {
+        if (isMuted || !audioCtx || audioCtx.state !== 'running') return;
+        try {
+          const now = audioCtx.currentTime + delay;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + duration);
+          }
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (err) {
+          // Bezpečné potlačení audio chyb
+        }
+      }
+
+      const sfx = {
+        star(comboLevel) {
+          const idx = Math.min(PENTATONIC.length - 1, Math.max(0, comboLevel - 1));
+          const baseFreq = PENTATONIC[idx];
+          playTone(baseFreq, 0.24, 'triangle', 0.13, 0);
+          playTone(baseFreq * 1.5, 0.28, 'sine', 0.07, 0.045);
+        },
+        crystal() {
+          playTone(783.99, 0.3, 'sine', 0.12, 0);
+          playTone(1046.5, 0.34, 'triangle', 0.1, 0.05);
+          playTone(1318.51, 0.42, 'sine', 0.09, 0.1);
+        },
+        comet() {
+          const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+          notes.forEach((n, i) => {
+            playTone(n, 0.4, 'sine', 0.1, i * 0.055);
+          });
+        },
+        heart() {
+          playTone(493.88, 0.18, 'sine', 0.12, 0, 587.33);
+          playTone(659.25, 0.32, 'sine', 0.13, 0.1, 880.0);
+        },
+        cloudHit() {
+          playTone(190, 0.22, 'sawtooth', 0.08, 0, 75);
+          playTone(125, 0.26, 'triangle', 0.12, 0.02, 58);
+        },
+        levelUp() {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((n, i) => {
+            playTone(n, 0.28, 'triangle', 0.11, i * 0.09);
+          });
+        },
+        gameOver() {
+          playTone(587.33, 0.34, 'sine', 0.11, 0);
+          playTone(523.25, 0.36, 'sine', 0.1, 0.18);
+          playTone(392.0, 0.55, 'triangle', 0.11, 0.36);
+        },
+        button() {
+          playTone(659.25, 0.11, 'sine', 0.08, 0, 783.99);
+        }
+      };
+
+      function updateSoundIcons() {
+        const iconMarkup = isMuted
+          ? '<path d="M11 5L6 9H2v6h4l5 4V5z"></path><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line>'
+          : '<path d="M11 5L6 9H2v6h4l5 4V5z"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>';
+        floatSoundIcon.innerHTML = iconMarkup;
+        hudSoundIcon.innerHTML = iconMarkup;
+      }
+
+      function toggleMute() {
+        isMuted = !isMuted;
+        safeWriteStorage(STORAGE_KEY_MUTED, isMuted ? '1' : '0');
+        updateSoundIcons();
+        if (!isMuted) {
+          initAudio();
+          sfx.button();
+        }
+      }
+
+      // ============================================================
+      // 4. Rozměry plátna a ostré Retina vykreslování
+      // ============================================================
+      let vw = 0;
+      let vh = 0;
+      let dpr = 1;
+      let scaleFactor = 1;
+
+      function resizeCanvas() {
+        vw = window.innerWidth;
+        vh = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.floor(vw * dpr);
+        canvas.height = Math.floor(vh * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Přizpůsobení měřítka pro iPad na výšku i na šířku i pro menší okna
+        scaleFactor = Math.max(0.78, Math.min(1.22, Math.min(vw, vh) / 680));
+
+        // Udržení kočičky uvnitř obrazovky po otočení iPadu
+        const margin = getPlayerMargin();
+        if (player.x === 0) {
+          player.x = vw / 2;
+          player.targetX = vw / 2;
+        } else {
+          player.x = clamp(player.x, margin, vw - margin);
+          player.targetX = clamp(player.targetX, margin, vw - margin);
+        }
+        player.y = getPlayerY();
+      }
+
+      function getPlayerY() {
+        return vh - Math.max(82, vh * 0.135);
+      }
+
+      function getPlayerMargin() {
+        return 46 * scaleFactor;
+      }
+
+      function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+      }
+
+      // ============================================================
+      // 5. Herní stav a entity
+      // ============================================================
+      const GAME_STATE = {
+        START: 'start',
+        PLAYING: 'playing',
+        PAUSED: 'paused',
+        GAMEOVER: 'gameover'
+      };
+
+      let state = GAME_STATE.START;
+      let lastTime = 0;
+      let elapsedTime = 0;
+
+      let score = 0;
+      let lives = 3;
+      const MAX_LIVES = 3;
+      let level = 1;
+      let combo = 0;
+      let starsCaughtRun = 0;
+      let newRecordAchieved = false;
+
+      let magnetTimer = 0;
+      const MAGNET_DURATION = 5.0;
+
+      let shakeTimer = 0;
+      let shakeIntensity = 0;
+      let flashAlpha = 0;
+
+      let hasMovedOnce = false;
+      let spawnTimer = 0.6;
+      let cloudCooldown = 1.6;
+      let heartCooldown = 8.0;
+      let cometCooldown = 12.0;
+
+      let lastCloudX = -999;
+
+      const player = {
+        x: 0,
+        y: 0,
+        targetX: 0,
+        vx: 0,
+        tilt: 0,
+        invulnTimer: 0,
+        expression: 'normal', // 'normal' | 'happy' | 'excited' | 'shock'
+        expressionTimer: 0,
+        blinkTimer: 2.8,
+        isBlinking: false,
+        trailTimer: 0
+      };
+
+      let bgStars = [];
+      let bgClouds = [];
+      let shootingStars = [];
+      let items = [];
+      let particles = [];
+      let floatingTexts = [];
+
+      // Ovládání klávesnicí (pro desktop)
+      const keys = { left: false, right: false };
+      let isPointerDown = false;
+      let activePointerId = null;
+
+      // ============================================================
+      // 6. Vytvoření živého nočního pozadí
+      // ============================================================
+      function initBackground() {
+        bgStars = [];
+        const starCount = Math.min(130, Math.floor((vw * vh) / 5500));
+        for (let i = 0; i < starCount; i++) {
+          bgStars.push({
+            x: Math.random() * vw,
+            y: Math.random() * vh,
+            r: 0.7 + Math.random() * 2.1,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.8 + Math.random() * 2.1,
+            tint: Math.random() < 0.25 ? '#ffe79a' : (Math.random() < 0.45 ? '#c4f1ff' : '#ffffff')
+          });
+        }
+
+        bgClouds = [];
+        for (let i = 0; i < 6; i++) {
+          bgClouds.push({
+            x: Math.random() * (vw + 300) - 150,
+            y: vh * (0.18 + Math.random() * 0.62),
+            w: 150 + Math.random() * 220,
+            h: 48 + Math.random() * 44,
+            speed: 8 + Math.random() * 14,
+            alpha: 0.05 + Math.random() * 0.06
+          });
+        }
+      }
+
+      // ============================================================
+      // 7. Vykreslení HUD srdíček
+      // ============================================================
+      function renderHearts(animatePopIndex = -1) {
+        let html = '';
+        for (let i = 0; i < MAX_LIVES; i++) {
+          const isLost = i >= lives;
+          const isPop = i === animatePopIndex;
+          html += `
+            <svg class="heart-icon ${isLost ? 'lost' : ''} ${isPop ? 'pop' : ''}" viewBox="0 0 24 24">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="${isLost ? '#8b7da6' : '#ff6b9d'}" stroke="${isLost ? 'rgba(255,255,255,0.2)' : '#ffd6e7'}" stroke-width="1.2"/>
+            </svg>`;
+        }
+        heartsRow.innerHTML = html;
+      }
+
+      function updateScoreUI(bump = false) {
+        scoreDisplay.textContent = String(score);
+        if (bump) {
+          scoreDisplay.classList.remove('bump');
+          void scoreDisplay.offsetWidth;
+          scoreDisplay.classList.add('bump');
+          setTimeout(() => scoreDisplay.classList.remove('bump'), 160);
+        }
+        levelBadge.textContent = `Úroveň ${level}`;
+
+        if (combo >= 2) {
+          comboBadge.textContent = `Kombo x${Math.min(5, combo)}`;
+          comboBadge.classList.add('active');
+        } else {
+          comboBadge.classList.remove('active');
+        }
+
+        if (magnetTimer > 0) {
+          magnetBadge.classList.add('active');
+          const ratio = clamp(magnetTimer / MAGNET_DURATION, 0, 1);
+          magnetBarFill.style.transform = `scaleX(${ratio})`;
+        } else {
+          magnetBadge.classList.remove('active');
+        }
+      }
+
+      function refreshStartBest() {
+        if (bestScore > 0) {
+          startBestVal.textContent = String(bestScore);
+          startBestChip.classList.remove('hidden');
+        } else {
+          startBestChip.classList.add('hidden');
+        }
+      }
+
+      // ============================================================
+      // 8. Přechody stavů hry
+      // ============================================================
+      function startGame() {
+        initAudio();
+        sfx.button();
+
+        score = 0;
+        lives = MAX_LIVES;
+        level = 1;
+        combo = 0;
+        starsCaughtRun = 0;
+        newRecordAchieved = false;
+        magnetTimer = 0;
+        shakeTimer = 0;
+        flashAlpha = 0;
+        spawnTimer = 0.35;
+        cloudCooldown = 2.1; // Prvních pár sekund velmi přívětivých
+        heartCooldown = 9.0;
+        cometCooldown = 11.0;
+        lastCloudX = -999;
+
+        items = [];
+        particles = [];
+        floatingTexts = [];
+
+        player.x = vw / 2;
+        player.targetX = vw / 2;
+        player.vx = 0;
+        player.tilt = 0;
+        player.invulnTimer = 0;
+        player.expression = 'happy';
+        player.expressionTimer = 0.9;
+
+        renderHearts();
+        updateScoreUI(false);
+
+        startOverlay.classList.remove('visible');
+        pauseOverlay.classList.remove('visible');
+        gameOverOverlay.classList.remove('visible');
+        topSoundFloat.style.display = 'none';
+        hud.classList.add('visible');
+
+        hasMovedOnce = false;
+        dragHint.classList.add('visible');
+
+        state = GAME_STATE.PLAYING;
+      }
+
+      function pauseGame() {
+        if (state !== GAME_STATE.PLAYING) return;
+        sfx.button();
+        state = GAME_STATE.PAUSED;
+        pauseOverlay.classList.add('visible');
+        dragHint.classList.remove('visible');
+      }
+
+      function resumeGame() {
+        if (state !== GAME_STATE.PAUSED) return;
+        initAudio();
+        sfx.button();
+        state = GAME_STATE.PLAYING;
+        pauseOverlay.classList.remove('visible');
+        lastTime = performance.now();
+      }
+
+      function endGame() {
+        state = GAME_STATE.GAMEOVER;
+        sfx.gameOver();
+        dragHint.classList.remove('visible');
+        hud.classList.remove('visible');
+        topSoundFloat.style.display = 'inline-flex';
+
+        if (score > bestScore) {
+          bestScore = score;
+          newRecordAchieved = true;
+          safeWriteStorage(STORAGE_KEY_BEST, bestScore);
+        }
+
+        if (starsCaughtRun > 0) {
+          totalStarsCaughtEver += starsCaughtRun;
+          safeWriteStorage(STORAGE_KEY_STARS, totalStarsCaughtEver);
+        }
+
+        finalScoreEl.textContent = String(score);
+        finalBestEl.textContent = String(bestScore);
+        finalStarsEl.textContent = String(starsCaughtRun);
+
+        if (newRecordAchieved) {
+          recordRibbon.classList.remove('hidden');
+          gameOverTitle.textContent = 'Nový rekord!';
+          spawnCelebrationBurst(vw / 2, vh * 0.35, 38);
+        } else {
+          recordRibbon.classList.add('hidden');
+          gameOverTitle.textContent = 'Krásný let!';
+        }
+
+        gameOverOverlay.classList.add('visible');
+        refreshStartBest();
+      }
+
+      // ============================================================
+      // 9. Částice a plovoucí texty
+      // ============================================================
+      function spawnBurst(x, y, color, count = 12, speedMin = 60, speedMax = 210) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = speedMin + Math.random() * (speedMax - speedMin);
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 35,
+            size: (2.5 + Math.random() * 4.5) * scaleFactor,
+            life: 0,
+            maxLife: 0.45 + Math.random() * 0.4,
+            color,
+            shape: Math.random() < 0.55 ? 'star' : 'circle'
+          });
+        }
+      }
+
+      function spawnCelebrationBurst(x, y, count = 32) {
+        const colors = ['#ffe066', '#ff79c6', '#67e8f9', '#d8b4fe', '#ffffff'];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 90 + Math.random() * 290;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 60,
+            size: (3 + Math.random() * 5) * scaleFactor,
+            life: 0,
+            maxLife: 0.7 + Math.random() * 0.65,
+            color: colors[i % colors.length],
+            shape: 'star'
+          });
+        }
+      }
+
+      function addFloatingText(x, y, text, color = '#fff6b8', size = 22) {
+        floatingTexts.push({
+          x,
+          y,
+          vy: -72,
+          text,
+          color,
+          size: size * scaleFactor,
+          life: 0,
+          maxLife: 0.92
+        });
+      }
+
+      // ============================================================
+      // 10. Generování padajících objektů (spravedlivé vyvážení)
+      // ============================================================
+      function spawnItem() {
+        const margin = 42 * scaleFactor;
+        const usableW = Math.max(80, vw - margin * 2);
+
+        // Základní rychlost roste pozvolna s úrovní
+        const levelBoost = Math.min(1.65, 1 + (level - 1) * 0.11);
+        const baseSpeed = (165 + Math.random() * 55) * levelBoost * Math.max(0.88, scaleFactor);
+
+        let type = 'star';
+        const r = Math.random();
+
+        // Občas srdíčko, pokud nemá hráč plný počet životů
+        if (lives < MAX_LIVES && heartCooldown <= 0 && r < 0.16) {
+          type = 'heart';
+          heartCooldown = 14 + Math.random() * 8;
+        } else if (cometCooldown <= 0 && r < 0.22) {
+          type = 'comet';
+          cometCooldown = 14 + Math.random() * 9;
+        } else if (cloudCooldown <= 0 && r < Math.min(0.42, 0.22 + level * 0.028)) {
+          type = 'cloud';
+          cloudCooldown = Math.max(1.25, 2.5 - level * 0.16) + Math.random() * 0.7;
+        } else if (r < 0.56) {
+          type = 'crystal';
+        } else {
+          type = 'star';
+        }
+
+        let x = margin + Math.random() * usableW;
+
+        // Zajištění, že dva bouřkové mráčky nikdy nezablokují celou šířku obrazovky
+        if (type === 'cloud' && lastCloudX > -500) {
+          let tries = 0;
+          while (Math.abs(x - lastCloudX) < 115 * scaleFactor && tries < 6) {
+            x = margin + Math.random() * usableW;
+            tries++;
+          }
+          // Zároveň nenechávej mráček přesně na stejném místě co jiný nedávný objekt
+          lastCloudX = x;
+        }
+
+        const radii = {
+          star: 22,
+          crystal: 24,
+          comet: 25,
+          heart: 23,
+          cloud: 30
+        };
+
+        items.push({
+          type,
+          x,
+          y: -48 * scaleFactor,
+          radius: radii[type] * scaleFactor,
+          speed: type === 'cloud' ? baseSpeed * 0.88 : (type === 'comet' ? baseSpeed * 1.18 : baseSpeed),
+          swayAmp: type === 'cloud' ? 12 + Math.random() * 14 : (type === 'star' ? 18 + Math.random() * 18 : 10),
+          swaySpeed: 1.3 + Math.random() * 1.4,
+          swayPhase: Math.random() * Math.PI * 2,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 2.2,
+          baseX: x
+        });
+      }
+
+      // ============================================================
+      // 11. Aktualizace logiky hry (update)
+      // ============================================================
+      function update(dt) {
+        elapsedTime += dt;
+
+        // Dekorativní padající hvězda v pozadí
+        if (Math.random() < dt * 0.18 && shootingStars.length < 2) {
+          shootingStars.push({
+            x: Math.random() * vw * 0.8,
+            y: Math.random() * vh * 0.35,
+            vx: 320 + Math.random() * 180,
+            vy: 140 + Math.random() * 90,
+            life: 0,
+            maxLife: 0.75 + Math.random() * 0.45
+          });
+        }
+
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const s = shootingStars[i];
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.life += dt;
+          if (s.life >= s.maxLife) shootingStars.splice(i, 1);
+        }
+
+        // Paralaxní mraky
+        for (const c of bgClouds) {
+          c.x += c.speed * dt;
+          if (c.x - c.w > vw + 60) {
+            c.x = -c.w - 40;
+            c.y = vh * (0.16 + Math.random() * 0.64);
+          }
+        }
+
+        // Mrkání kočičky (běží i na úvodní obrazovce)
+        player.blinkTimer -= dt;
+        if (player.blinkTimer <= 0) {
+          player.isBlinking = true;
+          if (player.blinkTimer <= -0.14) {
+            player.isBlinking = false;
+            player.blinkTimer = 2.4 + Math.random() * 3.2;
+          }
+        }
+
+        // Na úvodní obrazovce se kočička jemně pohupuje uprostřed
+        if (state === GAME_STATE.START) {
+          player.x = vw / 2 + Math.sin(elapsedTime * 0.85) * Math.min(80, vw * 0.14);
+          player.y = getPlayerY() + Math.sin(elapsedTime * 2.1) * 7;
+          player.tilt = Math.cos(elapsedTime * 0.85) * 0.08;
+          updateParticles(dt);
+          return;
+        }
+
+        if (state !== GAME_STATE.PLAYING) {
+          updateParticles(dt);
+          updateFloatingTexts(dt);
+          return;
+        }
+
+        // Ovládání šipkami na klávesnici
+        const keySpeed = 540 * scaleFactor;
+        if (keys.left && !keys.right) {
+          player.targetX -= keySpeed * dt;
+          markFirstMove();
+        } else if (keys.right && !keys.left) {
+          player.targetX += keySpeed * dt;
+          markFirstMove();
+        }
+
+        const margin = getPlayerMargin();
+        player.targetX = clamp(player.targetX, margin, vw - margin);
+
+        // Plynulé a velmi responzivní sledování prstu
+        const prevX = player.x;
+        const followRate = 1 - Math.exp(-18 * dt);
+        player.x += (player.targetX - player.x) * followRate;
+        player.y = getPlayerY();
+        player.vx = dt > 0 ? (player.x - prevX) / dt : 0;
+
+        // Jemné naklonění lodičky podle směru a rychlosti pohybu
+        const targetTilt = clamp(player.vx / 1100, -0.22, 0.22);
+        player.tilt += (targetTilt - player.tilt) * (1 - Math.exp(-12 * dt));
+
+        // Třpytivý hvězdný prach za lodičkou
+        player.trailTimer -= dt;
+        if (player.trailTimer <= 0 && (Math.abs(player.vx) > 25 || magnetTimer > 0)) {
+          player.trailTimer = magnetTimer > 0 ? 0.025 : 0.05;
+          particles.push({
+            x: player.x + (Math.random() - 0.5) * 28 * scaleFactor,
+            y: player.y + 18 * scaleFactor,
+            vx: -player.vx * 0.08 + (Math.random() - 0.5) * 25,
+            vy: 18 + Math.random() * 28,
+            size: (2.2 + Math.random() * 2.8) * scaleFactor,
+            life: 0,
+            maxLife: 0.42 + Math.random() * 0.25,
+            color: magnetTimer > 0
+              ? ['#67e8f9', '#fde047', '#f472b6'][Math.floor(Math.random() * 3)]
+              : '#fff3a8',
+            shape: 'circle'
+          });
+        }
+
+        // Časovače efektů
+        if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+        if (player.expressionTimer > 0) {
+          player.expressionTimer -= dt;
+          if (player.expressionTimer <= 0) player.expression = 'normal';
+        }
+        if (magnetTimer > 0) {
+          magnetTimer = Math.max(0, magnetTimer - dt);
+          updateScoreUI(false);
+        }
+        if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
+        if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 2.4);
+
+        // Cooldowny pro vyvážené generování
+        cloudCooldown -= dt;
+        heartCooldown -= dt;
+        cometCooldown -= dt;
+
+        // Generování nových objektů (na začátku pomalejší a přívětivé)
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnItem();
+          const minInterval = Math.max(0.42, 0.92 - level * 0.055);
+          spawnTimer = minInterval + Math.random() * 0.34;
+        }
+
+        // Aktualizace padajících objektů a kolizí
+        const hitRadius = 40 * scaleFactor;
+        for (let i = items.length - 1; i >= 0; i--) {
+          const item = items[i];
+          item.y += item.speed * dt;
+          item.rot += item.rotSpeed * dt;
+
+          // Jemné houpání ze strany na stranu
+          const swayOffset = Math.sin(elapsedTime * item.swaySpeed + item.swayPhase) * item.swayAmp;
+          item.x = clamp(item.baseX + swayOffset, item.radius + 8, vw - item.radius - 8);
+
+          // Hvězdný magnet přitahuje hvězdičky a krystaly
+          if (magnetTimer > 0 && (item.type === 'star' || item.type === 'crystal' || item.type === 'heart')) {
+            const dx = player.x - item.x;
+            const dy = player.y - item.y;
+            const dist = Math.hypot(dx, dy);
+            const pullRange = 290 * scaleFactor;
+            if (dist < pullRange && dist > 1) {
+              const pull = (1 - dist / pullRange) * 760 * dt;
+              item.baseX += (dx / dist) * pull;
+              item.x += (dx / dist) * pull * 0.4;
+              item.y += (dy / dist) * pull;
+            }
+          }
+
+          // Kolize s kočičkou v lodičce
+          const dx = item.x - player.x;
+          const dy = item.y - (player.y - 4 * scaleFactor);
+          const dist = Math.hypot(dx, dy);
+
+          if (dist < hitRadius + item.radius * 0.72) {
+            handleCollect(item);
+            items.splice(i, 1);
+            continue;
+          }
+
+          // Zmizení pod spodním okrajem obrazovky
+          if (item.y - item.radius > vh + 40) {
+            items.splice(i, 1);
+          }
+        }
+
+        updateParticles(dt);
+        updateFloatingTexts(dt);
+      }
+
+      function markFirstMove() {
+        if (!hasMovedOnce) {
+          hasMovedOnce = true;
+          dragHint.classList.remove('visible');
+        }
+      }
+
+      function handleCollect(item) {
+        if (item.type === 'star') {
+          combo = Math.min(5, combo + 1);
+          const bonus = (combo - 1) * 2;
+          const pts = 10 + bonus;
+          score += pts;
+          starsCaughtRun += 1;
+          player.expression = combo >= 3 ? 'excited' : 'happy';
+          player.expressionTimer = 0.65;
+          sfx.star(combo);
+          spawnBurst(item.x, item.y, '#ffe066', 12);
+          addFloatingText(item.x, item.y - 12, combo >= 2 ? `+${pts}  x${combo}!` : `+${pts}`, '#fff3a8', 21);
+          checkLevelUp();
+          updateScoreUI(true);
+        } else if (item.type === 'crystal') {
+          combo = Math.min(5, combo + 1);
+          const pts = 25 + (combo - 1) * 5;
+          score += pts;
+          starsCaughtRun += 1;
+          player.expression = 'excited';
+          player.expressionTimer = 0.8;
+          sfx.crystal();
+          spawnBurst(item.x, item.y, '#ff79c6', 18, 80, 250);
+          spawnBurst(item.x, item.y, '#ffffff', 8, 60, 180);
+          addFloatingText(item.x, item.y - 14, `+${pts}!`, '#ffb8e8', 24);
+          checkLevelUp();
+          updateScoreUI(true);
+        } else if (item.type === 'comet') {
+          score += 50;
+          starsCaughtRun += 1;
+          magnetTimer = MAGNET_DURATION;
+          player.expression = 'excited';
+          player.expressionTimer = 1.1;
+          sfx.comet();
+          spawnCelebrationBurst(item.x, item.y, 24);
+          addFloatingText(item.x, item.y - 18, 'Magnet! +50', '#9ef0ff', 26);
+          checkLevelUp();
+          updateScoreUI(true);
+        } else if (item.type === 'heart') {
+          if (lives < MAX_LIVES) {
+            lives += 1;
+            renderHearts(lives - 1);
+            addFloatingText(item.x, item.y - 12, '+1 Srdíčko', '#ff9ec4', 22);
+          } else {
+            score += 30;
+            addFloatingText(item.x, item.y - 12, '+30', '#ff9ec4', 22);
+            checkLevelUp();
+          }
+          player.expression = 'happy';
+          player.expressionTimer = 0.9;
+          sfx.heart();
+          spawnBurst(item.x, item.y, '#ff7aa8', 16);
+          updateScoreUI(true);
+        } else if (item.type === 'cloud') {
+          if (player.invulnTimer > 0) {
+            // Během neporazitelnosti se mrak jen rozplyne
+            spawnBurst(item.x, item.y, '#b6b0d8', 8, 40, 120);
+            return;
+          }
+          lives -= 1;
+          combo = 0;
+          player.invulnTimer = 1.8;
+          player.expression = 'shock';
+          player.expressionTimer = 1.0;
+          shakeTimer = 0.32;
+          shakeIntensity = 9 * scaleFactor;
+          flashAlpha = 0.28;
+          sfx.cloudHit();
+          spawnBurst(item.x, item.y, '#9a95c9', 16, 60, 190);
+          spawnBurst(item.x, item.y, '#ffe066', 6, 80, 210);
+          addFloatingText(item.x, item.y - 12, 'Jejda!', '#ffd2d2', 23);
+          renderHearts();
+          updateScoreUI(false);
+
+          if (lives <= 0) {
+            setTimeout(() => {
+              if (state === GAME_STATE.PLAYING) endGame();
+            }, 340);
+          }
+        }
+      }
+
+      function checkLevelUp() {
+        const expectedLevel = Math.floor(score / 150) + 1;
+        if (expectedLevel > level) {
+          level = expectedLevel;
+          sfx.levelUp();
+          addFloatingText(vw / 2, vh * 0.28, `Úroveň ${level}!`, '#d8b4fe', 30);
+          spawnCelebrationBurst(player.x, player.y - 30 * scaleFactor, 22);
+        }
+      }
+
+      function updateParticles(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 120 * dt; // lehká gravitace
+        }
+      }
+
+      function updateFloatingTexts(dt) {
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const t = floatingTexts[i];
+          t.life += dt;
+          if (t.life >= t.maxLife) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+          t.y += t.vy * dt;
+          t.vy *= 0.96;
+        }
+      }
+
+      // ============================================================
+      // 12. Kreslení grafiky (noční obloha, kočička, objekty)
+      // ============================================================
+      function drawBackground() {
+        // Kouzelný gradient noční oblohy, mírně se mění podle úrovně
+        const shift = ((level - 1) % 4) * 14;
+        const grad = ctx.createLinearGradient(0, 0, 0, vh);
+        grad.addColorStop(0, `hsl(${248 + shift}, 54%, 13%)`);
+        grad.addColorStop(0.45, `hsl(${265 + shift}, 46%, 21%)`);
+        grad.addColorStop(0.8, `hsl(${290 + shift * 0.6}, 38%, 27%)`);
+        grad.addColorStop(1, `hsl(${315 + shift * 0.4}, 42%, 22%)`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, vw, vh);
+
+        // Jemná polární záře
+        ctx.save();
+        const auroraGrad = ctx.createRadialGradient(
+          vw * 0.28 + Math.sin(elapsedTime * 0.25) * 80,
+          vh * 0.25,
+          20,
+          vw * 0.35,
+          vh * 0.28,
+          vw * 0.68
+        );
+        auroraGrad.addColorStop(0, 'rgba(103, 232, 249, 0.14)');
+        auroraGrad.addColorStop(0.5, 'rgba(244, 114, 182, 0.08)');
+        auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = auroraGrad;
+        ctx.fillRect(0, 0, vw, vh);
+
+        const auroraGrad2 = ctx.createRadialGradient(
+          vw * 0.78 + Math.cos(elapsedTime * 0.2) * 70,
+          vh * 0.42,
+          20,
+          vw * 0.75,
+          vh * 0.4,
+          vw * 0.58
+        );
+        auroraGrad2.addColorStop(0, 'rgba(192, 132, 252, 0.14)');
+        auroraGrad2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = auroraGrad2;
+        ctx.fillRect(0, 0, vw, vh);
+        ctx.restore();
+
+        // Blikající hvězdičky na pozadí
+        for (const s of bgStars) {
+          const twinkle = 0.45 + 0.55 * Math.sin(elapsedTime * s.speed + s.phase);
+          ctx.globalAlpha = twinkle;
+          ctx.fillStyle = s.tint;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Dekorativní padající hvězdy
+        for (const ss of shootingStars) {
+          const alpha = 1 - ss.life / ss.maxLife;
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.85;
+          const tailGrad = ctx.createLinearGradient(ss.x, ss.y, ss.x - ss.vx * 0.22, ss.y - ss.vy * 0.22);
+          tailGrad.addColorStop(0, '#fff9db');
+          tailGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.strokeStyle = tailGrad;
+          ctx.lineWidth = 2.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(ss.x, ss.y);
+          ctx.lineTo(ss.x - ss.vx * 0.22, ss.y - ss.vy * 0.22);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Jemné paralaxní mraky
+        ctx.fillStyle = '#e9d5ff';
+        for (const c of bgClouds) {
+          ctx.globalAlpha = c.alpha;
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y, c.w * 0.5, c.h * 0.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(c.x - c.w * 0.25, c.y + 6, c.w * 0.3, c.h * 0.38, 0, 0, Math.PI * 2);
+          ctx.ellipse(c.x + c.w * 0.26, c.y + 4, c.w * 0.32, c.h * 0.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawStarShape(x, y, spikes, outerR, innerR) {
+        let rot = (Math.PI / 2) * 3;
+        const step = Math.PI / spikes;
+        ctx.beginPath();
+        ctx.moveTo(x, y - outerR);
+        for (let i = 0; i < spikes; i++) {
+          ctx.lineTo(x + Math.cos(rot) * outerR, y + Math.sin(rot) * outerR);
+          rot += step;
+          ctx.lineTo(x + Math.cos(rot) * innerR, y + Math.sin(rot) * innerR);
+          rot += step;
+        }
+        ctx.closePath();
+      }
+
+      function drawItem(item) {
+        ctx.save();
+        ctx.translate(item.x, item.y);
+
+        if (item.type === 'star') {
+          ctx.rotate(item.rot * 0.35);
+          // Měkká záře
+          const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, item.radius * 1.85);
+          glow.addColorStop(0, 'rgba(255, 232, 115, 0.55)');
+          glow.addColorStop(1, 'rgba(255, 232, 115, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, item.radius * 1.85, 0, Math.PI * 2);
+          ctx.fill();
+
+          drawStarShape(0, 0, 5, item.radius, item.radius * 0.48);
+          ctx.fillStyle = '#ffe066';
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = '#fff9d6';
+          ctx.stroke();
+
+          // Roztomilý lesk uvnitř
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+          ctx.beginPath();
+          ctx.arc(-item.radius * 0.22, -item.radius * 0.22, item.radius * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (item.type === 'crystal') {
+          ctx.rotate(Math.sin(elapsedTime * 3 + item.swayPhase) * 0.18);
+          const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, item.radius * 1.9);
+          glow.addColorStop(0, 'rgba(255, 121, 198, 0.58)');
+          glow.addColorStop(1, 'rgba(255, 121, 198, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, item.radius * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          const r = item.radius;
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.15);
+          ctx.lineTo(r * 0.85, -r * 0.15);
+          ctx.lineTo(r * 0.52, r * 1.0);
+          ctx.lineTo(-r * 0.52, r * 1.0);
+          ctx.lineTo(-r * 0.85, -r * 0.15);
+          ctx.closePath();
+          const cg = ctx.createLinearGradient(0, -r, 0, r);
+          cg.addColorStop(0, '#ffd1f0');
+          cg.addColorStop(0.5, '#ff6ec7');
+          cg.addColorStop(1, '#c026d3');
+          ctx.fillStyle = cg;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffe6f7';
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.1);
+          ctx.lineTo(r * 0.28, -r * 0.15);
+          ctx.lineTo(0, r * 0.9);
+          ctx.lineTo(-r * 0.28, -r * 0.15);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+          ctx.fill();
+        } else if (item.type === 'comet') {
+          const r = item.radius;
+          // Duhový ohon směrem nahoru
+          const tailGrad = ctx.createLinearGradient(0, 0, 0, -r * 3.4);
+          tailGrad.addColorStop(0, '#67e8f9');
+          tailGrad.addColorStop(0.45, '#fde047');
+          tailGrad.addColorStop(0.75, '#f472b6');
+          tailGrad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+          ctx.fillStyle = tailGrad;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.65, 0);
+          ctx.quadraticCurveTo(0, -r * 3.8, r * 0.65, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.1);
+          glow.addColorStop(0, 'rgba(103, 232, 249, 0.72)');
+          glow.addColorStop(1, 'rgba(103, 232, 249, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          drawStarShape(0, 0, 6, r * 0.95, r * 0.56);
+          ctx.fillStyle = '#fff9d6';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#67e8f9';
+          ctx.stroke();
+        } else if (item.type === 'heart') {
+          const pulse = 1 + Math.sin(elapsedTime * 6) * 0.08;
+          ctx.scale(pulse, pulse);
+          const r = item.radius * 0.95;
+
+          const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.9);
+          glow.addColorStop(0, 'rgba(255, 110, 165, 0.55)');
+          glow.addColorStop(1, 'rgba(255, 110, 165, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(0, r * 0.78);
+          ctx.bezierCurveTo(-r * 1.25, r * 0.1, -r * 1.15, -r * 1.0, 0, -r * 0.35);
+          ctx.bezierCurveTo(r * 1.15, -r * 1.0, r * 1.25, r * 0.1, 0, r * 0.78);
+          ctx.fillStyle = '#ff6b9d';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffd6e7';
+          ctx.stroke();
+        } else if (item.type === 'cloud') {
+          const r = item.radius;
+          ctx.beginPath();
+          ctx.arc(-r * 0.52, r * 0.1, r * 0.52, 0, Math.PI * 2);
+          ctx.arc(0, -r * 0.18, r * 0.66, 0, Math.PI * 2);
+          ctx.arc(r * 0.55, r * 0.12, r * 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#4c4673';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#8b86bf';
+          ctx.stroke();
+
+          // Roztomile zamračené oči
+          ctx.strokeStyle = '#f8f0ff';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.34, -r * 0.08);
+          ctx.lineTo(-r * 0.14, r * 0.04);
+          ctx.moveTo(r * 0.34, -r * 0.08);
+          ctx.lineTo(r * 0.14, r * 0.04);
+          ctx.stroke();
+
+          ctx.fillStyle = '#fff';
+          ctx.beginPath();
+          ctx.arc(-r * 0.22, r * 0.12, r * 0.09, 0, Math.PI * 2);
+          ctx.arc(r * 0.22, r * 0.12, r * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Malý blesk vespod
+          ctx.fillStyle = '#ffe066';
+          ctx.beginPath();
+          ctx.moveTo(r * 0.05, r * 0.34);
+          ctx.lineTo(-r * 0.16, r * 0.72);
+          ctx.lineTo(r * 0.02, r * 0.72);
+          ctx.lineTo(-r * 0.08, r * 1.08);
+          ctx.lineTo(r * 0.22, r * 0.62);
+          ctx.lineTo(r * 0.03, r * 0.62);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawPlayer() {
+        ctx.save();
+        ctx.translate(player.x, player.y);
+
+        // Blikání při krátké neporazitelnosti po nárazu
+        if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 12) % 2 === 0) {
+          ctx.globalAlpha = 0.45;
+        }
+
+        ctx.scale(scaleFactor, scaleFactor);
+        ctx.rotate(player.tilt);
+
+        // Duhová aura při aktivním Hvězdném magnetu
+        if (magnetTimer > 0) {
+          const auraR = 68 + Math.sin(elapsedTime * 8) * 6;
+          const auraGrad = ctx.createRadialGradient(0, -6, 18, 0, -6, auraR);
+          auraGrad.addColorStop(0, 'rgba(103, 232, 249, 0.25)');
+          auraGrad.addColorStop(0.6, 'rgba(244, 114, 182, 0.2)');
+          auraGrad.addColorStop(1, 'rgba(103, 232, 249, 0)');
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -6, auraR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(165, 243, 252, 0.7)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 8]);
+          ctx.beginPath();
+          ctx.arc(0, -6, 56, elapsedTime * 2.4, elapsedTime * 2.4 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Ocásek kočičky
+        const tailWag = Math.sin(elapsedTime * 5) * 8;
+        ctx.strokeStyle = '#efe6ff';
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(20, 4);
+        ctx.quadraticCurveTo(44, -6 + tailWag * 0.6, 38 + tailWag * 0.5, -24);
+        ctx.stroke();
+
+        // Tělíčko a hlava kočičky
+        // Ouška
+        ctx.fillStyle = '#faf5ff';
+        ctx.strokeStyle = '#d8b4fe';
+        ctx.lineWidth = 2;
+        // Levé ucho
+        ctx.beginPath();
+        ctx.moveTo(-22, -20);
+        ctx.lineTo(-27, -44);
+        ctx.lineTo(-6, -32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Pravé ucho
+        ctx.beginPath();
+        ctx.moveTo(22, -20);
+        ctx.lineTo(27, -44);
+        ctx.lineTo(6, -32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Vnitřky oušek (růžově zářící)
+        ctx.fillStyle = '#ffadd2';
+        ctx.beginPath();
+        ctx.moveTo(-19, -24);
+        ctx.lineTo(-22, -37);
+        ctx.lineTo(-10, -29);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(19, -24);
+        ctx.lineTo(22, -37);
+        ctx.lineTo(10, -29);
+        ctx.closePath();
+        ctx.fill();
+
+        // Hlava
+        const headGrad = ctx.createRadialGradient(-8, -22, 4, 0, -14, 30);
+        headGrad.addColorStop(0, '#ffffff');
+        headGrad.addColorStop(1, '#ede3ff');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, -14, 27, 23, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#d8b4fe';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Růžové tvářičky
+        ctx.fillStyle = 'rgba(255, 148, 194, 0.58)';
+        ctx.beginPath();
+        ctx.ellipse(-15, -10, 5.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(15, -10, 5.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Oči a mimika
+        ctx.strokeStyle = '#3b1d5a';
+        ctx.fillStyle = '#3b1d5a';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+
+        if (player.expression === 'shock') {
+          // Překvapený výraz při nárazu
+          ctx.beginPath();
+          ctx.arc(-10, -17, 4.2, 0, Math.PI * 2);
+          ctx.arc(10, -17, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-11.2, -18.2, 1.5, 0, Math.PI * 2);
+          ctx.arc(8.8, -18.2, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, -6, 3.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (player.expression === 'excited') {
+          // Nadšené hvězdné oči při kombu
+          ctx.fillStyle = '#f59e0b';
+          drawStarShape(-10, -16, 4, 6, 2.5);
+          ctx.fill();
+          drawStarShape(10, -16, 4, 6, 2.5);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, -9, 5, 0, Math.PI);
+          ctx.stroke();
+        } else if (player.expression === 'happy' || player.isBlinking) {
+          // Veselé obloučky / mrkání
+          ctx.beginPath();
+          ctx.arc(-10, -15, 4.8, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(10, -15, 4.8, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+          // Úsměv
+          ctx.beginPath();
+          ctx.moveTo(-4, -9);
+          ctx.quadraticCurveTo(-2, -5, 0, -9);
+          ctx.quadraticCurveTo(2, -5, 4, -9);
+          ctx.stroke();
+        } else {
+          // Normální roztomilé oči
+          ctx.beginPath();
+          ctx.arc(-10, -16, 3.8, 0, Math.PI * 2);
+          ctx.arc(10, -16, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-11.2, -17.3, 1.4, 0, Math.PI * 2);
+          ctx.arc(8.8, -17.3, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+          // Malý čumáček a úsměv
+          ctx.fillStyle = '#ff87b9';
+          ctx.beginPath();
+          ctx.arc(0, -11, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(-4, -8);
+          ctx.quadraticCurveTo(0, -4.5, 4, -8);
+          ctx.stroke();
+        }
+
+        // Srpek měsíce (lodička)
+        const moonGlow = ctx.createRadialGradient(0, 14, 6, 0, 14, 58);
+        moonGlow.addColorStop(0, 'rgba(255, 232, 133, 0.45)');
+        moonGlow.addColorStop(1, 'rgba(255, 232, 133, 0)');
+        ctx.fillStyle = moonGlow;
+        ctx.beginPath();
+        ctx.arc(0, 14, 58, 0, Math.PI * 2);
+        ctx.fill();
+
+        const moonGrad = ctx.createLinearGradient(-44, 0, 44, 28);
+        moonGrad.addColorStop(0, '#fff5b8');
+        moonGrad.addColorStop(0.55, '#ffd859');
+        moonGrad.addColorStop(1, '#f5a623');
+        ctx.fillStyle = moonGrad;
+        ctx.beginPath();
+        ctx.moveTo(-48, -4);
+        ctx.quadraticCurveTo(0, 40, 48, -4);
+        ctx.quadraticCurveTo(0, 16, -48, -4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#fff9d6';
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawParticles() {
+        for (const p of particles) {
+          const alpha = 1 - p.life / p.maxLife;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          if (p.shape === 'star') {
+            drawStarShape(p.x, p.y, 4, p.size, p.size * 0.45);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      function drawFloatingTexts() {
+        for (const t of floatingTexts) {
+          const alpha = 1 - Math.pow(t.life / t.maxLife, 1.8);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `900 ${Math.round(t.size)}px -apple-system, BlinkMacSystemFont, "SF Pro Rounded", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = 'rgba(30, 16, 56, 0.72)';
+          ctx.strokeText(t.text, t.x, t.y);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, t.x, t.y);
+          ctx.restore();
+        }
+      }
+
+      function render() {
+        ctx.save();
+        if (shakeTimer > 0) {
+          const sx = (Math.random() - 0.5) * 2 * shakeIntensity * (shakeTimer / 0.32);
+          const sy = (Math.random() - 0.5) * 2 * shakeIntensity * (shakeTimer / 0.32);
+          ctx.translate(sx, sy);
+        }
+
+        drawBackground();
+        for (const item of items) {
+          drawItem(item);
+        }
+        drawPlayer();
+        drawParticles();
+        drawFloatingTexts();
+
+        if (flashAlpha > 0) {
+          ctx.fillStyle = `rgba(255, 110, 145, ${flashAlpha})`;
+          ctx.fillRect(0, 0, vw, vh);
+        }
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 13. Hlavní herní smyčka (60 i 120 Hz displeje)
+      // ============================================================
+      function loop(now) {
+        if (!lastTime) lastTime = now;
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+        update(dt);
+        render();
+        window.requestAnimationFrame(loop);
+      }
+
+      // ============================================================
+      // 14. Dotykové, myší i klávesové ovládání (iPad + desktop)
+      // ============================================================
+      function setTargetFromClientX(clientX) {
+        if (state !== GAME_STATE.PLAYING) return;
+        const margin = getPlayerMargin();
+        player.targetX = clamp(clientX, margin, vw - margin);
+        markFirstMove();
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (state !== GAME_STATE.PLAYING) return;
+        isPointerDown = true;
+        activePointerId = e.pointerId;
+        setTargetFromClientX(e.clientX);
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isPointerDown || state !== GAME_STATE.PLAYING) return;
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+        setTargetFromClientX(e.clientX);
+      });
+
+      function endPointer(e) {
+        if (activePointerId === null || e.pointerId === activePointerId) {
+          isPointerDown = false;
+          activePointerId = null;
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // Spolehlivý touch fallback pro starší iPadOS Safari
+      canvas.addEventListener('touchstart', (e) => {
+        if (state !== GAME_STATE.PLAYING) return;
+        e.preventDefault();
+        if (e.touches && e.touches.length > 0) {
+          setTargetFromClientX(e.touches[0].clientX);
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (state !== GAME_STATE.PLAYING) return;
+        e.preventDefault();
+        if (e.touches && e.touches.length > 0) {
+          setTargetFromClientX(e.touches[0].clientX);
+        }
+      }, { passive: false });
+
+      // Klávesnice (šipky + mezerník/P pro pauzu)
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+          keys.left = true;
+        } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+          keys.right = true;
+        } else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+          if (state === GAME_STATE.PLAYING) pauseGame();
+          else if (state === GAME_STATE.PAUSED) resumeGame();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+      });
+
+      // Tlačítka rozhraní
+      playBtn.addEventListener('click', startGame);
+      playAgainBtn.addEventListener('click', startGame);
+      restartFromPauseBtn.addEventListener('click', startGame);
+      pauseBtn.addEventListener('click', pauseGame);
+      resumeBtn.addEventListener('click', resumeGame);
+      soundBtn.addEventListener('click', toggleMute);
+      topSoundFloat.addEventListener('click', toggleMute);
+
+      // Změna velikosti okna / otočení iPadu
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        initBackground();
+      });
+
+      // Inicializace při startu
+      updateSoundIcons();
+      refreshStartBest();
+      resizeCanvas();
+      initBackground();
+      renderHearts();
+      updateScoreUI(false);
+      window.requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
